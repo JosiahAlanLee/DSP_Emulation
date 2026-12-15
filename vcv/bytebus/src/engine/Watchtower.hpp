@@ -34,6 +34,9 @@ struct Loop {
         return v.step(x, {10, 0, 0, 0}, true);
     }
     void step(uint8_t table, uint8_t offset, float v, bool rising, bool reset) {
+        stepMapped(v, rising, reset, [=](uint8_t word) { return lookup(table, offset, word); });
+    }
+    template <class Map> void stepMapped(float v, bool rising, bool reset, Map map) {
         start = false;
         if (reset) {
             *this = {};
@@ -50,7 +53,7 @@ struct Loop {
             address = pos;
         } else {
             float answer = tick(voices[1 - write], 0);
-            address = lookup(table, offset, uint8_t(answer * 12.f + 60.5f));
+            address = map(uint8_t(answer * 12.f + 60.5f));
             note = seed[address & 15];
         }
         pitch = tick(voices[write], (note - 60) / 12.f);

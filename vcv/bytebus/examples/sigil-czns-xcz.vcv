@@ -1,0 +1,295 @@
+{
+  "version": "2.6.4",
+  "modules": [
+    {
+      "id": 1,
+      "plugin": "ByteBusLab",
+      "model": "Namagiri",
+      "version": "2.18.0",
+      "pos": [
+        0,
+        0
+      ],
+      "params": [
+        {
+          "id": 0,
+          "value": 2
+        },
+        {
+          "id": 1,
+          "value": 1.8300749985576876
+        },
+        {
+          "id": 2,
+          "value": 0.964
+        },
+        {
+          "id": 3,
+          "value": 0.377
+        },
+        {
+          "id": 4,
+          "value": 16
+        },
+        {
+          "id": 5,
+          "value": 45
+        },
+        {
+          "id": 6,
+          "value": 24
+        },
+        {
+          "id": 7,
+          "value": 0
+        },
+        {
+          "id": 8,
+          "value": -3.321928
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "plugin": "ByteBusLab",
+      "model": "Yarrow",
+      "version": "2.18.0",
+      "pos": [
+        16,
+        0
+      ],
+      "params": [
+        {
+          "id": 0,
+          "value": 42
+        },
+        {
+          "id": 1,
+          "value": 0
+        },
+        {
+          "id": 2,
+          "value": 0
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "plugin": "ByteBusLab",
+      "model": "Kamea",
+      "version": "2.18.0",
+      "pos": [
+        24,
+        0
+      ],
+      "params": [
+        {
+          "id": 0,
+          "value": 4
+        },
+        {
+          "id": 1,
+          "value": 0
+        },
+        {
+          "id": 2,
+          "value": 0
+        },
+        {
+          "id": 3,
+          "value": 0
+        },
+        {
+          "id": 4,
+          "value": 0
+        },
+        {
+          "id": 5,
+          "value": 0.5
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "plugin": "ByteBusLab",
+      "model": "Sigil",
+      "version": "2.18.0",
+      "pos": [
+        32,
+        0
+      ],
+      "params": [
+        {
+          "id": 0,
+          "value": 0
+        },
+        {
+          "id": 1,
+          "value": 0
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "plugin": "ByteBusLab",
+      "model": "Kamea",
+      "version": "2.18.0",
+      "pos": [
+        40,
+        0
+      ],
+      "params": [
+        {
+          "id": 0,
+          "value": 4
+        },
+        {
+          "id": 1,
+          "value": 0
+        },
+        {
+          "id": 2,
+          "value": 0
+        },
+        {
+          "id": 3,
+          "value": 0
+        },
+        {
+          "id": 4,
+          "value": 0
+        },
+        {
+          "id": 5,
+          "value": 0.5
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "plugin": "ByteBusLab",
+      "model": "Sigil",
+      "version": "2.18.0",
+      "pos": [
+        48,
+        0
+      ],
+      "params": [
+        {
+          "id": 0,
+          "value": 1
+        },
+        {
+          "id": 1,
+          "value": 0
+        }
+      ]
+    }
+  ],
+  "cables": [
+    {
+      "id": 1,
+      "outputModuleId": 1,
+      "outputId": 9,
+      "inputModuleId": 2,
+      "inputId": 0,
+      "color": "#e2bc78"
+    },
+    {
+      "id": 2,
+      "outputModuleId": 1,
+      "outputId": 4,
+      "inputModuleId": 4,
+      "inputId": 1,
+      "color": "#80ddc7"
+    },
+    {
+      "id": 3,
+      "outputModuleId": 1,
+      "outputId": 6,
+      "inputModuleId": 3,
+      "inputId": 3,
+      "color": "#ec7d63"
+    },
+    {
+      "id": 4,
+      "outputModuleId": 2,
+      "outputId": 0,
+      "inputModuleId": 3,
+      "inputId": 0,
+      "color": "#a7bdec"
+    },
+    {
+      "id": 5,
+      "outputModuleId": 2,
+      "outputId": 1,
+      "inputModuleId": 3,
+      "inputId": 1,
+      "color": "#d57c99"
+    },
+    {
+      "id": 6,
+      "outputModuleId": 1,
+      "outputId": 10,
+      "inputModuleId": 4,
+      "inputId": 0,
+      "color": "#e2bc78"
+    },
+    {
+      "id": 7,
+      "outputModuleId": 4,
+      "outputId": 0,
+      "inputModuleId": 3,
+      "inputId": 2,
+      "color": "#e2bc78"
+    },
+    {
+      "id": 9,
+      "outputModuleId": 1,
+      "outputId": 4,
+      "inputModuleId": 6,
+      "inputId": 1,
+      "color": "#80ddc7"
+    },
+    {
+      "id": 10,
+      "outputModuleId": 1,
+      "outputId": 6,
+      "inputModuleId": 5,
+      "inputId": 3,
+      "color": "#ec7d63"
+    },
+    {
+      "id": 11,
+      "outputModuleId": 2,
+      "outputId": 0,
+      "inputModuleId": 5,
+      "inputId": 0,
+      "color": "#a7bdec"
+    },
+    {
+      "id": 12,
+      "outputModuleId": 2,
+      "outputId": 1,
+      "inputModuleId": 5,
+      "inputId": 1,
+      "color": "#d57c99"
+    },
+    {
+      "id": 13,
+      "outputModuleId": 1,
+      "outputId": 10,
+      "inputModuleId": 6,
+      "inputId": 0,
+      "color": "#e2bc78"
+    },
+    {
+      "id": 14,
+      "outputModuleId": 6,
+      "outputId": 0,
+      "inputModuleId": 5,
+      "inputId": 2,
+      "color": "#e2bc78"
+    }
+  ]
+}

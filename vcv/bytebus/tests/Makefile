@@ -6,7 +6,7 @@ HEADERS = ../src/engine/Register.hpp ../src/engine/Counter.hpp ../src/engine/Swi
 LOOKUP_HEADERS = ../src/engine/Lookup.hpp ../src/engine/LibraryIdentity.hpp ../src/engine/CompileVastish.hpp ../src/engine/Lookup2.hpp
 UI_HEADERS = ../src/Layout.hpp ../../shared/PanelWidgets.hpp
 ADAPTER_HEADERS = ../src/engine/Adapter.hpp ../src/engine/ClockOwner.hpp ../../shared/ByteBus.hpp ../../shared/DacStage.hpp ../../shared/RateConverter.hpp
-all: watchtower_test dream_test oracle_test engine_test module_test lookup_test lookup_module_test io_test io_module_test adapter_test adapter_module_test namagiri_test namagiri_bench
+all: sigil_test watchtower_test dream_test oracle_test engine_test module_test lookup_test lookup_module_test io_test io_module_test adapter_test adapter_module_test namagiri_test namagiri_bench
 adapter_test: adapter_test.cpp $(ADAPTER_HEADERS)
 	$(CXX) $(CXXFLAGS) -Wno-mismatched-new-delete $< -o $@
 adapter_module_test: adapter_module_test.cpp ../src/Adapter.cpp ../src/Converter.cpp ../src/Register.cpp ../src/engine/Register.hpp ../examples/adapter-cz-audio.vcv ../examples/adapter-repeated-triggers.vcv $(ADAPTER_HEADERS) $(UI_HEADERS) ../../czish/src/*.cpp ../../czish/src/engine/*.hpp ../../vastish/src/Vastish.cpp ../../vastish/src/engine/*.hpp ../../otislab/src/OtisSampler.cpp ../../otislab/src/engine/*.hpp ../../shared/*.hpp ../../seance/src/engine/*.hpp
@@ -16,6 +16,8 @@ io_module_test: io_module_test.cpp ../src/Converter.cpp ../src/engine/Converter.
 io_test: io_test.cpp ../src/engine/Converter.hpp ../../vastish/src/engine/*.hpp ../../shared/ByteBus.hpp
 	$(CXX) $(CXXFLAGS) -Wno-mismatched-new-delete $< -o $@
 engine_test: engine_test.cpp $(HEADERS)
+	$(CXX) $(CXXFLAGS) $< -o $@
+sigil_test: sigil_test.cpp ../src/engine/Sigil.hpp ../src/engine/Watchtower.hpp ../src/engine/Dream.hpp
 	$(CXX) $(CXXFLAGS) $< -o $@
 watchtower_test: watchtower_test.cpp ../src/engine/Watchtower.hpp ../src/engine/Dream.hpp
 	$(CXX) $(CXXFLAGS) $< -o $@
@@ -29,13 +31,13 @@ namagiri_bench: namagiri_bench.cpp ../src/engine/Namagiri.hpp ../src/engine/Cloc
 	$(CXX) $(CXXFLAGS) $< -o $@
 bench: namagiri_bench
 	./namagiri_bench
-module_test: module_test.cpp ../src/Watchtower.cpp ../src/engine/Watchtower.hpp ../src/Dream.cpp ../src/engine/Dream.hpp ../src/Oracle.cpp ../src/engine/Oracle.hpp ../src/Register.cpp ../src/Counter.cpp ../src/Fan.cpp ../src/Lattice.cpp ../src/ParallelSum.cpp ../src/Wheel.cpp ../src/Roulette.cpp ../src/Switch.cpp ../src/Pipeline.cpp ../src/Lookup2.cpp ../src/Counter2.cpp ../src/Namagiri.cpp ../src/engine/Counter.hpp ../src/Lookup.cpp $(LOOKUP_HEADERS) $(HEADERS) ../../vastish/src/Vastish.cpp ../../vastish/src/engine/*.hpp $(UI_HEADERS)
+module_test: module_test.cpp ../src/Sigil.cpp ../src/engine/Sigil.hpp ../src/Watchtower.cpp ../src/engine/Watchtower.hpp ../src/Dream.cpp ../src/engine/Dream.hpp ../src/Oracle.cpp ../src/engine/Oracle.hpp ../src/Register.cpp ../src/Counter.cpp ../src/Fan.cpp ../src/Lattice.cpp ../src/ParallelSum.cpp ../src/Wheel.cpp ../src/Roulette.cpp ../src/Switch.cpp ../src/Pipeline.cpp ../src/Lookup2.cpp ../src/Counter2.cpp ../src/Namagiri.cpp ../src/engine/Counter.hpp ../src/Lookup.cpp $(LOOKUP_HEADERS) $(HEADERS) ../../vastish/src/Vastish.cpp ../../vastish/src/engine/*.hpp $(UI_HEADERS)
 	$(CXX) $(CXXFLAGS) $< $(SDK_FLAGS) -o $@
 lookup_test: lookup_test.cpp $(LOOKUP_HEADERS) ../../vastish/src/engine/*.hpp
 	$(CXX) $(CXXFLAGS) -Wno-mismatched-new-delete $< -o $@
 lookup_module_test: lookup_module_test.cpp ../src/Register.cpp ../src/Lookup.cpp ../src/Lookup2.cpp $(HEADERS) $(LOOKUP_HEADERS) $(UI_HEADERS)
 	$(CXX) $(CXXFLAGS) $< $(SDK_FLAGS) -o $@
-test: watchtower_test dream_test oracle_test engine_test lookup_test io_test adapter_test namagiri_test
+test: sigil_test watchtower_test dream_test oracle_test engine_test lookup_test io_test adapter_test namagiri_test
 	./engine_test
 	./lookup_test
 	./io_test
@@ -44,6 +46,7 @@ test: watchtower_test dream_test oracle_test engine_test lookup_test io_test ada
 	./oracle_test
 	./dream_test
 	./watchtower_test
+	./sigil_test
 check: all
 	./engine_test
 	./module_test
@@ -51,6 +54,7 @@ check: all
 	./oracle_test
 	./dream_test
 	./watchtower_test
+	./sigil_test
 	./lookup_test
 	./lookup_module_test
 	./io_test
@@ -77,7 +81,7 @@ sanitize:
 	$(CXX) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer lookup_module_test.cpp $(SDK_FLAGS) -o lookup_module_asan
 	ASAN_OPTIONS=detect_leaks=0 ./lookup_module_asan
 clean:
-	rm -f watchtower_test dream_test oracle_test
+	rm -f sigil_test watchtower_test dream_test oracle_test
 	rm -f engine_test module_test lookup_test lookup_module_test io_test io_module_test io_asan io_module_asan engine_asan module_asan lookup_asan lookup_module_asan namagiri_test namagiri_asan namagiri_bench
 	rm -f adapter_test adapter_module_test adapter_asan adapter_module_asan
 tools-check:
