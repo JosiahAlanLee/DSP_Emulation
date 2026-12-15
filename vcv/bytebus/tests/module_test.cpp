@@ -20,6 +20,7 @@
 #include "../src/Oracle.cpp"
 #include "../src/Dream.cpp"
 #include "../src/Watchtower.cpp"
+#include "../src/Sigil.cpp"
 #include "../src/Lookup.cpp"
 #include "../../vastish/src/Vastish.cpp"
 #include <array>
@@ -1172,6 +1173,32 @@ static std::vector<int> rouletteChain(float sr, unsigned orderSeed) {
 // Namagiri with real ports: bounds, the phase word, EOC and the CONVERGED gate, persistence,
 // Initialize, RESET replay and the step word on BUS IN; then Counter CARRY -> Namagiri CLOCK
 // through one-sample cables in random module order at 44.1/48/96 kHz.
+static void sigilPorts(float sr) {
+    Sigil t;
+    connectOutputs(t);
+    t.params[0].setValue(1);
+    t.inputs[1].channels = 1;
+    t.inputs[1].setVoltage(-1.f);
+    const int cells[] = {157, 24, 25};
+    for (int i = 0; i < 48; ++i) {
+        putBus(t.inputs[0], 255, true, true);
+        t.process(args(sr));
+        assert(t.outputs[0].getVoltage() == -1.f);
+        assert(t.outputs[3].getVoltage() == (i % 16 ? 0.f : 10.f));
+        assert(word(t.outputs[4]) == cells[i%3]);
+        assert(word(t.outputs[1]) == "XCZ"[i%3]-'A');
+        assert(word(t.outputs[5]) == word(t.outputs[1])-1);
+        for (int k : {1,2,4,5}) assert(t.outputs[k].getVoltage(8) == 10.f);
+        putBus(t.inputs[0], 0, true, false);
+        t.process(args(sr));
+        assert(word(t.outputs[4]) == cells[i%3]);
+        assert(t.outputs[5].getVoltage(8) == 0.f);
+    }
+    t.params[2].setValue(1.f);
+    t.process(args(sr));
+    assert(!t.reader.loop.filled && t.outputs[0].getVoltage() == 0.f);
+}
+
 static void watchtowerPorts(float sr) {
     Watchtower t;
     connectOutputs(t);
@@ -1684,7 +1711,7 @@ int main(int argc, char** argv) {
     roulettePorts();
     auto spun = rouletteChain(48000, 81);
     assert(rouletteChain(44100, 82) == spun && rouletteChain(96000, 83) == spun);
-    for (float sr : {44100.f, 48000.f, 96000.f}) { namagiriPorts(sr); oracleChain(sr); dreamClock(sr); watchtowerPorts(sr); }
+    for (float sr : {44100.f, 48000.f, 96000.f}) { namagiriPorts(sr); oracleChain(sr); dreamClock(sr); watchtowerPorts(sr); sigilPorts(sr); }
     auto converged = namagiriChain(48000, 91);
     assert(namagiriChain(44100, 92) == converged && namagiriChain(96000, 93) == converged);
     rack::plugin::plugins.clear();

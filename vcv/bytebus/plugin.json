@@ -104,6 +104,12 @@
       "tags": ["Random", "Sequencer", "Logic"]
     },
     {
+      "slug": "Sigil",
+      "name": "Sigil Reader",
+      "description": "Eight clocked Air paths with cell and letter buses and Namagiri Dream feedback.",
+      "tags": ["Sequencer", "Logic"]
+    },
+    {
       "slug": "Watchtower",
       "name": "Enochian Watchtower",
       "description": "Four ByteBus letter tables and a clocked 16-note Namagiri Dream feedback loop.",

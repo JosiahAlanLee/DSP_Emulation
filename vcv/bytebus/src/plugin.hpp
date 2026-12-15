@@ -21,3 +21,4 @@ extern Model* modelYarrow;
 extern Model* modelKamea;
 extern Model* modelDream;
 extern Model* modelWatchtower;
+extern Model* modelSigil;
