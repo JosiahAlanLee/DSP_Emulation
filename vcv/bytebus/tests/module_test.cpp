@@ -18,6 +18,7 @@
 #include "../src/Roulette.cpp"
 #include "../src/Namagiri.cpp"
 #include "../src/Oracle.cpp"
+#include "../src/Dream.cpp"
 #include "../src/Lookup.cpp"
 #include "../../vastish/src/Vastish.cpp"
 #include <array>
@@ -1170,6 +1171,27 @@ static std::vector<int> rouletteChain(float sr, unsigned orderSeed) {
 // Namagiri with real ports: bounds, the phase word, EOC and the CONVERGED gate, persistence,
 // Initialize, RESET replay and the step word on BUS IN; then Counter CARRY -> Namagiri CLOCK
 // through one-sample cables in random module order at 44.1/48/96 kHz.
+static void dreamClock(float sr) {
+    ByteNamagiri n;
+    NamaDream d;
+    connectOutputs(n);
+    connectOutputs(d);
+    d.params[0].setValue(1);
+    n.params[ByteNamagiri::SOURCE].setValue(1);
+    n.inputs[ByteNamagiri::CLOCK_IN].channels = 1;
+    int playing = 0;
+    for (int i = 0; i < 32 * 32; ++i) {
+        n.inputs[ByteNamagiri::CLOCK_IN].setVoltage(i % 32 == 4 ? 10 : 0);
+        n.process(args(sr));
+        copy(n.outputs[ByteNamagiri::V_OCT_OUT], d.inputs[0]);
+        copy(n.outputs[ByteNamagiri::BUS_OUT], d.inputs[1]);
+        d.process(args(sr));
+        if (i % 32 == 5 && d.outputs[1].getVoltage() > 1) ++playing;
+        assert(std::isfinite(d.outputs[0].getVoltage()));
+    }
+    assert(playing == 16);
+}
+
 static void oracleChain(float sr) {
     ByteNamagiri n;
     ByteYarrow y;
@@ -1630,7 +1652,7 @@ int main(int argc, char** argv) {
     roulettePorts();
     auto spun = rouletteChain(48000, 81);
     assert(rouletteChain(44100, 82) == spun && rouletteChain(96000, 83) == spun);
-    for (float sr : {44100.f, 48000.f, 96000.f}) { namagiriPorts(sr); oracleChain(sr); }
+    for (float sr : {44100.f, 48000.f, 96000.f}) { namagiriPorts(sr); oracleChain(sr); dreamClock(sr); }
     auto converged = namagiriChain(48000, 91);
     assert(namagiriChain(44100, 92) == converged && namagiriChain(96000, 93) == converged);
     rack::plugin::plugins.clear();
