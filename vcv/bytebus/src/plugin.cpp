@@ -20,4 +20,5 @@ void init(Plugin* plugin) {
     plugin->addModel(modelYarrow);
     plugin->addModel(modelKamea);
     plugin->addModel(modelDream);
+    plugin->addModel(modelWatchtower);
 }
