@@ -1,5 +1,7 @@
 # ByteBusLab
 
+[Moving Lines · Yarrow and Kamea with Namagiri](docs/MOVING_LINES.md)
+
 Fifteen modules for the [byte bus](../../docs/BYTE_BUS_SPEC.md), with exact bits,
 explicit clocking and original table content:
 
