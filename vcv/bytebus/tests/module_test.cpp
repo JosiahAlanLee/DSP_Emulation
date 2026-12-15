@@ -18,6 +18,9 @@
 #include "../src/Roulette.cpp"
 #include "../src/Namagiri.cpp"
 #include "../src/Oracle.cpp"
+#include "../src/Dream.cpp"
+#include "../src/Watchtower.cpp"
+#include "../src/Sigil.cpp"
 #include "../src/Lookup.cpp"
 #include "../../vastish/src/Vastish.cpp"
 #include <array>
@@ -1170,6 +1173,84 @@ static std::vector<int> rouletteChain(float sr, unsigned orderSeed) {
 // Namagiri with real ports: bounds, the phase word, EOC and the CONVERGED gate, persistence,
 // Initialize, RESET replay and the step word on BUS IN; then Counter CARRY -> Namagiri CLOCK
 // through one-sample cables in random module order at 44.1/48/96 kHz.
+static void sigilPorts(float sr) {
+    Sigil t;
+    connectOutputs(t);
+    t.params[0].setValue(1);
+    t.inputs[1].channels = 1;
+    t.inputs[1].setVoltage(-1.f);
+    const int cells[] = {157, 24, 25};
+    for (int i = 0; i < 48; ++i) {
+        putBus(t.inputs[0], 255, true, true);
+        t.process(args(sr));
+        assert(t.outputs[0].getVoltage() == -1.f);
+        assert(t.outputs[3].getVoltage() == (i % 16 ? 0.f : 10.f));
+        assert(word(t.outputs[4]) == cells[i%3]);
+        assert(word(t.outputs[1]) == "XCZ"[i%3]-'A');
+        assert(word(t.outputs[5]) == word(t.outputs[1])-1);
+        for (int k : {1,2,4,5}) assert(t.outputs[k].getVoltage(8) == 10.f);
+        putBus(t.inputs[0], 0, true, false);
+        t.process(args(sr));
+        assert(word(t.outputs[4]) == cells[i%3]);
+        assert(t.outputs[5].getVoltage(8) == 0.f);
+    }
+    t.params[2].setValue(1.f);
+    t.process(args(sr));
+    assert(!t.reader.loop.filled && t.outputs[0].getVoltage() == 0.f);
+}
+
+static void watchtowerPorts(float sr) {
+    Watchtower t;
+    connectOutputs(t);
+    t.params[0].setValue(3);
+    t.params[1].setValue(11);
+    t.inputs[1].channels = 1;
+    t.inputs[1].setVoltage(-1.f);
+    for (int i = 0; i < 256; ++i) {
+        putBus(t.inputs[0], i);
+        t.process(args(sr));
+        assert(t.outputs[1].getChannels() == 8);
+        assert(word(t.outputs[1]) == watchtower::lookup(3, 11, i));
+        assert(t.loop.pos == 0);
+    }
+    for (int i = 0; i < 48; ++i) {
+        putBus(t.inputs[0], i, true, true);
+        t.process(args(sr));
+        assert(t.outputs[1].getChannels() == 9);
+        assert(t.outputs[1].getVoltage(8) == 10.f);
+        assert(t.outputs[0].getVoltage() == -1.f);
+        assert(t.outputs[3].getVoltage() == (i % 16 ? 0.f : 10.f));
+        putBus(t.inputs[0], 255, true, false);
+        t.process(args(sr));
+        assert(word(t.outputs[1]) == watchtower::lookup(3, 11, i));
+        assert(t.outputs[2].getVoltage(8) == 0.f);
+    }
+    t.params[2].setValue(1.f);
+    t.process(args(sr));
+    assert(!t.loop.filled && t.outputs[0].getVoltage() == 0.f);
+}
+
+static void dreamClock(float sr) {
+    ByteNamagiri n;
+    NamaDream d;
+    connectOutputs(n);
+    connectOutputs(d);
+    d.params[0].setValue(1);
+    n.params[ByteNamagiri::SOURCE].setValue(1);
+    n.inputs[ByteNamagiri::CLOCK_IN].channels = 1;
+    int playing = 0;
+    for (int i = 0; i < 32 * 32; ++i) {
+        n.inputs[ByteNamagiri::CLOCK_IN].setVoltage(i % 32 == 4 ? 10 : 0);
+        n.process(args(sr));
+        copy(n.outputs[ByteNamagiri::V_OCT_OUT], d.inputs[0]);
+        copy(n.outputs[ByteNamagiri::BUS_OUT], d.inputs[1]);
+        d.process(args(sr));
+        if (i % 32 == 5 && d.outputs[1].getVoltage() > 1) ++playing;
+        assert(std::isfinite(d.outputs[0].getVoltage()));
+    }
+    assert(playing == 16);
+}
+
 static void oracleChain(float sr) {
     ByteNamagiri n;
     ByteYarrow y;
@@ -1630,7 +1711,7 @@ int main(int argc, char** argv) {
     roulettePorts();
     auto spun = rouletteChain(48000, 81);
     assert(rouletteChain(44100, 82) == spun && rouletteChain(96000, 83) == spun);
-    for (float sr : {44100.f, 48000.f, 96000.f}) { namagiriPorts(sr); oracleChain(sr); }
+    for (float sr : {44100.f, 48000.f, 96000.f}) { namagiriPorts(sr); oracleChain(sr); dreamClock(sr); watchtowerPorts(sr); sigilPorts(sr); }
     auto converged = namagiriChain(48000, 91);
     assert(namagiriChain(44100, 92) == converged && namagiriChain(96000, 93) == converged);
     rack::plugin::plugins.clear();

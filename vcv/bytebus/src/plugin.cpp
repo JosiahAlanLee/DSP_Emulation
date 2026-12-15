@@ -19,4 +19,7 @@ void init(Plugin* plugin) {
     plugin->addModel(modelNamagiri);
     plugin->addModel(modelYarrow);
     plugin->addModel(modelKamea);
+    plugin->addModel(modelDream);
+    plugin->addModel(modelWatchtower);
+    plugin->addModel(modelSigil);
 }

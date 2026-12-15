@@ -1,5 +1,11 @@
 # ByteBusLab
 
+[Sigil Reader](docs/SIGIL.md) walks four pairs of Air paths with independent ByteBus outputs and a Dream feedback loop.
+
+[Enochian Watchtower](docs/WATCHTOWER.md) maps ByteBus words through four letter grids and feeds Dream back into a captured pitch table.
+
+[Namagiri Dream](docs/DREAM.md) adds a clocked pitch memory. Open examples/namagiri-dream.vcv for an automatic call and response.
+
 [Moving Lines · Yarrow and Kamea with Namagiri](docs/MOVING_LINES.md)
 
 Fifteen modules for the [byte bus](../../docs/BYTE_BUS_SPEC.md), with exact bits,
