@@ -104,6 +104,12 @@
       "tags": ["Random", "Sequencer", "Logic"]
     },
     {
+      "slug": "Watchtower",
+      "name": "Enochian Watchtower",
+      "description": "Four ByteBus letter tables and a clocked 16-note Namagiri Dream feedback loop.",
+      "tags": ["Sequencer", "Logic"]
+    },
+    {
       "slug": "Dream",
       "name": "Namagiri Dream",
       "description": "Learn sixteen pitches and recall a counterphrase using unheard transitions.",

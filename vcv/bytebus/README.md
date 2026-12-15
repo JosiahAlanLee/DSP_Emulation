@@ -1,5 +1,7 @@
 # ByteBusLab
 
+[Enochian Watchtower](docs/WATCHTOWER.md) maps ByteBus words through four letter grids and feeds Dream back into a captured pitch table.
+
 [Namagiri Dream](docs/DREAM.md) adds a clocked pitch memory. Open examples/namagiri-dream.vcv for an automatic call and response.
 
 [Moving Lines · Yarrow and Kamea with Namagiri](docs/MOVING_LINES.md)
