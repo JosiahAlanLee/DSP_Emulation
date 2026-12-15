@@ -17,3 +17,5 @@ extern Model* modelWheel;
 extern Model* modelRoulette;
 extern Model* modelAdapter;
 extern Model* modelNamagiri;
+extern Model* modelYarrow;
+extern Model* modelKamea;

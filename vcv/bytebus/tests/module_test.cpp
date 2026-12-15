@@ -17,6 +17,7 @@
 #include "../src/Wheel.cpp"
 #include "../src/Roulette.cpp"
 #include "../src/Namagiri.cpp"
+#include "../src/Oracle.cpp"
 #include "../src/Lookup.cpp"
 #include "../../vastish/src/Vastish.cpp"
 #include <array>
@@ -1169,6 +1170,37 @@ static std::vector<int> rouletteChain(float sr, unsigned orderSeed) {
 // Namagiri with real ports: bounds, the phase word, EOC and the CONVERGED gate, persistence,
 // Initialize, RESET replay and the step word on BUS IN; then Counter CARRY -> Namagiri CLOCK
 // through one-sample cables in random module order at 44.1/48/96 kHz.
+static void oracleChain(float sr) {
+    ByteNamagiri n;
+    ByteYarrow y;
+    ByteKamea k;
+    connectOutputs(n); connectOutputs(y); connectOutputs(k);
+    n.params[ByteNamagiri::SOURCE].setValue(1);
+    n.params[ByteNamagiri::DEPTH].setValue(8);
+    n.inputs[ByteNamagiri::CLOCK_IN].channels = 1;
+    int strobes = 0;
+    float energy = 0;
+    for (int i = 0; i < 4096; ++i) {
+        n.inputs[ByteNamagiri::CLOCK_IN].setVoltage(i % 32 == 4 ? 10 : 0);
+        n.process(args(sr));
+        copy(n.outputs[ByteNamagiri::EOC_OUT], y.inputs[0]);
+        y.process(args(sr));
+        assert(y.outputs[0].getChannels() == 9);
+        assert((word(y.outputs[0]) ^ word(y.outputs[1])) == word(y.outputs[2]));
+        strobes += y.outputs[0].getVoltage(8) > 1;
+        copy(y.outputs[0], k.inputs[0]); copy(y.outputs[1], k.inputs[1]);
+        copy(n.outputs[ByteNamagiri::V_OCT_OUT], k.inputs[2]);
+        copy(n.outputs[ByteNamagiri::DELTA_OUT], k.inputs[3]);
+        k.process(args(sr));
+        assert(k.outputs[1].getChannels() == 6);
+        assert(k.now.word == word(y.outputs[0]) && k.later.word == word(y.outputs[1]));
+        float v = k.outputs[0].getVoltage();
+        assert(std::isfinite(v));
+        energy += v * v;
+    }
+    assert(energy > 1 && strobes == 17);
+}
+
 static void namagiriPorts(float sr) {
     using K = ByteNamagiri; auto a = args(sr);
     K m; connectOutputs(m); m.model = modelNamagiri;
@@ -1598,7 +1630,7 @@ int main(int argc, char** argv) {
     roulettePorts();
     auto spun = rouletteChain(48000, 81);
     assert(rouletteChain(44100, 82) == spun && rouletteChain(96000, 83) == spun);
-    for (float sr : {44100.f, 48000.f, 96000.f}) namagiriPorts(sr);
+    for (float sr : {44100.f, 48000.f, 96000.f}) { namagiriPorts(sr); oracleChain(sr); }
     auto converged = namagiriChain(48000, 91);
     assert(namagiriChain(44100, 92) == converged && namagiriChain(96000, 93) == converged);
     rack::plugin::plugins.clear();
