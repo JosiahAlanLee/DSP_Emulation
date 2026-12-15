@@ -19,3 +19,4 @@ extern Model* modelAdapter;
 extern Model* modelNamagiri;
 extern Model* modelYarrow;
 extern Model* modelKamea;
+extern Model* modelDream;
