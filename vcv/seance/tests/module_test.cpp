@@ -200,7 +200,7 @@ int main() {
         assert(probe.diagnostics.frames == 1);
         assert(probe.diagnostics.inputClipped == 0 && probe.diagnostics.outputClipped == 0);
         assert(probe.diagnostics.inputInvalid == 0 && probe.diagnostics.outputInvalid == 0);
-        assert(probe.diagnostics.inputHash == seance::Diagnostics::FNV_OFFSET);
+        assert(probe.diagnostics.inputHash == seance::Diagnostics::HASH_BASIS);
     }
 
     // With the default size and a fully dry path, an armed impulse measures the same
