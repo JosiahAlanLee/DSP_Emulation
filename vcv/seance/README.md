@@ -38,7 +38,7 @@ make -C vcv/seance/tests bridge-check RACK_DIR=/absolute/path/to/Rack-SDK
 make -C vcv/seance/tests bridge-sanitize RACK_DIR=/absolute/path/to/Rack-SDK
 ~~~
 
-`engine_test` checks the FFT against a direct DFT, exact reconstruction at every frame size, the fixed latency, the hand-off under random module order, a stalled chain, bypass, RESET continuity, and each operation on tones and noise. `module_test` drives the real modules through Rack's Module API with a row wired as the engine wires it.
+`engine_test` checks the FFT against a direct DFT, exact reconstruction at every frame size, the fixed latency, the hand-off under random module order, a stalled chain, bypass, RESET continuity, and each operation on tones and noise. Portable diagnostic tests cover golden FNV-1a vectors, level and non-finite counters, reset, and impulse timing. `module_test` drives the real modules through Rack's Module API with a row wired as the engine wires it, including port-voltage diagnostics, diagnostics-only reset, and a fully dry 2111-sample impulse measurement. See the [diagnostics manual](docs/MANUAL.md#signal-diagnostics) for operating limits.
 
 Bridge checks cover every mask, calibrated FFT RMS, band edges, hysteresis and slew,
 clocked holds, lifecycle and allocation-free processing. The native checks run all

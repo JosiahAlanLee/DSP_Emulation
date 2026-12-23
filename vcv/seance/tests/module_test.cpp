@@ -182,5 +182,47 @@ int main() {
     sc.paramQuantities[SeanceScramble::HOLD]->setDisplayValueString("3.4"); assert(sc.paramQuantities[SeanceScramble::HOLD]->getDisplayValueString() == "3");
     assert(cr.paramQuantities[SeanceCross::MODE]->getDisplayValueString().rfind("Multiply", 0) == 0);
 
-    std::cout << "PASS: Séance modules: link discovery and positions, chain in random step order, wipe and CV, bypass, freeze gate, detaching, cross, reset, seed, size and latency, dry path, displays\n";
+    // Diagnostics observe the actual port voltages, including invalid input, and a reset
+    // request clears all counters and hashes without resetting the DSP engine.
+    {
+        Seance probe;
+        probe.onReset(Module::ResetEvent{});
+        probe.inputs[Seance::A_IN].channels = 1;
+        probe.inputs[Seance::A_IN].setVoltage(20.f);
+        args.frame++; probe.process(args);
+        assert(probe.diagnostics.inputClipped == 1);
+        probe.inputs[Seance::A_IN].setVoltage(NAN);
+        args.frame++; probe.process(args);
+        assert(probe.diagnostics.inputInvalid == 1);
+        probe.inputs[Seance::A_IN].setVoltage(0.f);
+        probe.diagnosticsResetRequested.store(true);
+        args.frame++; probe.process(args);
+        assert(probe.diagnostics.frames == 1);
+        assert(probe.diagnostics.inputClipped == 0 && probe.diagnostics.outputClipped == 0);
+        assert(probe.diagnostics.inputInvalid == 0 && probe.diagnostics.outputInvalid == 0);
+        assert(probe.diagnostics.inputHash == seance::Diagnostics::FNV_OFFSET);
+    }
+
+    // With the default size and a fully dry path, an armed impulse measures the same
+    // 2111-sample latency as the engine reports. No expander tails are present.
+    {
+        Seance impulse;
+        impulse.onReset(Module::ResetEvent{});
+        Module::SampleRateChangeEvent impulseSr;
+        impulseSr.sampleRate = 48000; impulseSr.sampleTime = 1.f / 48000;
+        impulse.onSampleRateChange(impulseSr);
+        impulse.params[Seance::MIX].setValue(0);
+        impulse.inputs[Seance::A_IN].channels = 1;
+        impulse.latencyArmRequested.store(true);
+        for (int i = 0; i < 3500; i++) {
+            impulse.inputs[Seance::A_IN].setVoltage(i == 0 ? 2.f : 0.f);
+            args.frame++; impulse.process(args);
+        }
+        assert(impulse.core.latency() == 2111);
+        assert(impulse.diagnostics.latencyState == 3);
+        assert(impulse.diagnostics.measuredLatency == 2111);
+        assert(impulse.shownMeasuredLatency.load() == 2111);
+    }
+
+    std::cout << "PASS: Séance modules: link discovery and positions, chain in random step order, wipe and CV, bypass, freeze gate, detaching, cross, reset, seed, size and latency, dry path, displays, diagnostics and impulse measurement\n";
 }

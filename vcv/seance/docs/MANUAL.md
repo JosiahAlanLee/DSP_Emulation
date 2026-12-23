@@ -39,6 +39,16 @@ The same row can hold two expanders of the same kind, applied twice. The frame i
 
 Latency is the frame size minus one plus 64 samples: 575, 1087, 2111 or 4159 samples (12, 23, 44 or 87 ms at 48 kHz). It does not change when expanders are added or removed.
 
+## Signal diagnostics
+
+The core's context menu observes the actual A-input and OUT port voltages without changing the signal. It reports frame count, absolute peaks, samples at or above ±10 V, non-finite samples, and running FNV-1a hashes of each channel's 32-bit float bytes. “At/above ±10 V” is a level counter, not a claim that Séance hard-clips: the engine uses floating point and can pass or create levels beyond that range. Non-finite counters make NaN and infinity visible. Display snapshots refresh about every 1024 samples.
+
+**Reset diagnostics only** clears these counters, peaks, hashes and the impulse measurement without resetting the DSP frame grid. The normal RESET button or trigger resets both the engine and diagnostics. Changing sample rate also clears diagnostics.
+
+For an independent latency check, use a silent patch with no expander tails, set MIX fully dry, and choose **Arm impulse latency (10 s)**. Then send one isolated impulse of at least ±1 V to A. The probe records the first qualifying input and the first qualifying output at or after it, and reports their separation in samples; it times out after ten seconds. At the default SIZE 2048 and 48 kHz, a clean fully dry impulse measures 2111 samples. Program material, a preexisting output tail, or another qualifying input can invalidate the measurement, so repeat from silence when in doubt.
+
+The hashes are deterministic observations of the exact floating-point values at the ports, useful for comparing repeated runs on the same build. They are not golden proofs of DSP correctness: a changed algorithm, compiler, or floating-point path can legitimately change them.
+
 Analysis and resynthesis use Hann windows on both sides at a quarter-frame hop and divide by the windows actually summed at each sample, so an unmodified frame returned within the deadline reconstructs the input exactly (to float precision). A restarted grid uses the actual window sum too; frames returned beyond the deadline can lose output samples.
 
 ## Freeze

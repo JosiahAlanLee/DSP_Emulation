@@ -3,6 +3,7 @@
 // under arbitrary module ordering and under a stalled chain, RESET continuity, and each of
 // the four operations (freeze, scramble, cross, wipe) measured on tones and noise.
 #include "../src/engine/Spectral.hpp"
+#include "../src/engine/Diagnostics.hpp"
 #include <cassert>
 #include <cstdio>
 #include <iostream>
@@ -274,6 +275,61 @@ static void testWipe() {
     std::printf("  wipe: +0.5 leaves 200 Hz at %.0f dB and 5 kHz at %.1f dB; -0.5 the reverse (%.1f / %.0f dB); 0 is an identity; soft edge takes 1 kHz to %.1f dB\n", dB(lowLeft / .4f), dB(highLeft / .4f), dB(lowLeft2 / .4f), dB(highLeft2 / .4f), dB(part / .4f));
 }
 
+static void testDiagnostics() {
+    const float input[] = {0.f, 1.f, -1.f};
+    const float output[] = {0.f, .5f, -.5f};
+    Diagnostics a, b;
+    for (int i = 0; i < 3; ++i) {
+        a.tick(input[i], output[i]);
+        b.tick(input[i], output[i]);
+    }
+    assert(a.inputHash == 0xe30e09d3bfbeccc5ULL);
+    assert(a.outputHash == 0x9628f05cc56a1bc5ULL);
+    assert(a.inputHash == b.inputHash && a.outputHash == b.outputHash);
+    Diagnostics different;
+    different.tick(0.f, 0.f);
+    assert(different.inputHash != a.inputHash);
+
+    Diagnostics p;
+    p.tick(0.f, 0.f);
+    p.tick(2.f, -3.f);
+    p.tick(10.f, NAN);
+    p.tick(INFINITY, 4.f);
+    assert(p.frames == 4);
+    assert(p.inputPeak == 10.f && p.outputPeak == 4.f);
+    assert(p.inputClipped == 1 && p.outputClipped == 0);
+    assert(p.inputInvalid == 1 && p.outputInvalid == 1);
+    p.reset();
+    assert(p.frames == 0 && p.inputPeak == 0.f && p.outputPeak == 0.f);
+    assert(p.inputClipped == 0 && p.outputClipped == 0);
+    assert(p.inputInvalid == 0 && p.outputInvalid == 0);
+    assert(p.inputHash == Diagnostics::HASH_BASIS);
+    assert(p.outputHash == Diagnostics::HASH_BASIS);
+    assert(p.latencyState == 0 && p.measuredLatency == -1);
+
+    Diagnostics latency;
+    latency.armLatency(20);
+    latency.tick(0.f, 0.f);
+    latency.tick(2.f, 0.f);
+    latency.tick(0.f, 0.f);
+    latency.tick(0.f, 3.f);
+    assert(latency.latencyState == 3 && latency.measuredLatency == 2);
+    Diagnostics immediate;
+    immediate.armLatency(20);
+    immediate.tick(2.f, 3.f);
+    assert(immediate.latencyState == 3 && immediate.measuredLatency == 0);
+    Diagnostics timeout;
+    timeout.armLatency(2);
+    timeout.tick(0.f, 0.f);
+    timeout.tick(0.f, 0.f);
+    assert(timeout.latencyState == 4 && timeout.measuredLatency == -1);
+    Diagnostics zeroTimeout;
+    zeroTimeout.armLatency(0);
+    assert(zeroTimeout.latencyState == 4);
+    std::printf("  diagnostics: golden FNV-1a %016llx/%016llx, clipping, invalid samples, reset and impulse latency\n",
+        (unsigned long long)a.inputHash, (unsigned long long)a.outputHash);
+}
+
 // Run individually to retain a separate failing-before result for each regression.
 static void reviewRegression(int which) {
     Core c; CoreParams p;
@@ -322,5 +378,6 @@ int main(int argc, char** argv) {
     std::printf("Scramble\n"); testScramble();
     std::printf("Cross\n"); testCross();
     std::printf("Wipe\n"); testWipe();
-    std::printf("PASS: Séance engine: FFT, reconstruction at four sizes, latency, hand-off under random order, stall and bypass, reset, freeze, scramble, cross, wipe\n");
+    std::printf("Diagnostics\n"); testDiagnostics();
+    std::printf("PASS: Séance engine: FFT, reconstruction at four sizes, latency, hand-off under random order, stall and bypass, reset, freeze, scramble, cross, wipe, diagnostics\n");
 }
