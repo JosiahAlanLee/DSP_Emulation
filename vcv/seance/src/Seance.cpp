@@ -2,6 +2,7 @@
 #include "plugin.hpp"
 #include "Layout.hpp"
 #include "Chain.hpp"
+#include "engine/Diagnostics.hpp"
 using namespace seance;
 
 struct Seance : Module {
@@ -11,8 +12,16 @@ struct Seance : Module {
     enum Lights { CHAIN_LIGHT, STALL_LIGHT, NUM_LIGHTS };
 
     Core core;
+    Diagnostics diagnostics;
     dsp::SchmittTrigger resetTrigger, resetButton;
     std::atomic<int> shownLatency{0}, shownLength{0}, shownStalls{0};
+    std::atomic<bool> diagnosticsResetRequested{false}, latencyArmRequested{false};
+    std::atomic<uint64_t> shownFrames{0}, shownInputClipped{0}, shownOutputClipped{0};
+    std::atomic<uint64_t> shownInputInvalid{0}, shownOutputInvalid{0};
+    std::atomic<uint64_t> shownInputHash{Diagnostics::HASH_BASIS};
+    std::atomic<uint64_t> shownOutputHash{Diagnostics::HASH_BASIS};
+    std::atomic<float> shownInputPeak{0.f}, shownOutputPeak{0.f};
+    std::atomic<int> shownMeasuredLatency{-1}, shownDiagnosticsLatencyState{0};
 
     struct SizeQuantity : ParamQuantity {
         std::string getDisplayValueString() override { return string::f("%d", sizeOf(int(std::round(getValue())))); }
@@ -39,8 +48,15 @@ struct Seance : Module {
         rightExpander.producerMessage = rightExpander.consumerMessage = &core.frame;
     }
 
-    void onSampleRateChange(const SampleRateChangeEvent& e) override { core.prepare(e.sampleRate); }
-    void onReset(const ResetEvent& e) override { Module::onReset(e); core.clear(); }
+    void onSampleRateChange(const SampleRateChangeEvent& e) override {
+        core.prepare(e.sampleRate);
+        diagnostics.reset();
+    }
+    void onReset(const ResetEvent& e) override {
+        Module::onReset(e);
+        core.clear();
+        diagnostics.reset();
+    }
 
     float cv(int input, float scale) {
         float v = inputs[input].isConnected() ? inputs[input].getVoltage() * scale : 0.f;
@@ -48,6 +64,10 @@ struct Seance : Module {
     }
 
     void process(const ProcessArgs& args) override {
+        if (diagnosticsResetRequested.exchange(false)) diagnostics.reset();
+        if (latencyArmRequested.exchange(false)) {
+            diagnostics.armLatency(uint64_t(std::max(1.f, 10.f * args.sampleRate)));
+        }
         CoreParams p;
         p.sizeIndex = int(std::round(params[SIZE].getValue()));
         core.setSize(p.sizeIndex);
@@ -56,17 +76,35 @@ struct Seance : Module {
         p.seed = uint32_t(((seed % 1000) + 1000) % 1000);
         p.mix = clamp(params[MIX].getValue() + cv(MIX_CV, .1f), 0.f, 1.f);
         p.hasB = inputs[B_IN].isConnected();
-        if (resetTrigger.process(inputs[RESET_IN].getVoltage(), .1f, 1.f) | resetButton.process(params[RESET].getValue())) core.reset();
+        if (resetTrigger.process(inputs[RESET_IN].getVoltage(), .1f, 1.f) |
+            resetButton.process(params[RESET].getValue())) {
+            core.reset();
+            diagnostics.reset();
+        }
         bool chain = rightExpander.module && isExpander(rightExpander.module->model);
         // Rack audio is ±5 V nominal; ±10 V maps to ±1 internally (6 dB headroom).
-        float a = inputs[A_IN].getVoltageSum() * .1f, b = inputs[B_IN].getVoltageSum() * .1f;
-        outputs[OUT].setVoltage(core.tick(a, b, p, chain) * 10.f);
+        float aVoltage = inputs[A_IN].getVoltageSum();
+        float a = aVoltage * .1f, b = inputs[B_IN].getVoltageSum() * .1f;
+        float outputVoltage = core.tick(a, b, p, chain) * 10.f;
+        outputs[OUT].setVoltage(outputVoltage);
+        diagnostics.tick(aVoltage, outputVoltage);
         lights[CHAIN_LIGHT].setBrightness(chain ? 1.f : 0.f);
         lights[STALL_LIGHT].setBrightnessSmooth(core.stalled ? 1.f : 0.f, args.sampleTime);
         if ((args.frame & 1023) == 0) {
             shownLatency.store(core.latency(), std::memory_order_relaxed);
             shownLength.store(chain ? core.frame.length.load(std::memory_order_relaxed) : 0, std::memory_order_relaxed);
             shownStalls.store(core.stalls, std::memory_order_relaxed);
+            shownFrames.store(diagnostics.frames, std::memory_order_relaxed);
+            shownInputClipped.store(diagnostics.inputClipped, std::memory_order_relaxed);
+            shownOutputClipped.store(diagnostics.outputClipped, std::memory_order_relaxed);
+            shownInputInvalid.store(diagnostics.inputInvalid, std::memory_order_relaxed);
+            shownOutputInvalid.store(diagnostics.outputInvalid, std::memory_order_relaxed);
+            shownInputHash.store(diagnostics.inputHash, std::memory_order_relaxed);
+            shownOutputHash.store(diagnostics.outputHash, std::memory_order_relaxed);
+            shownInputPeak.store(diagnostics.inputPeak, std::memory_order_relaxed);
+            shownOutputPeak.store(diagnostics.outputPeak, std::memory_order_relaxed);
+            shownMeasuredLatency.store(diagnostics.measuredLatency, std::memory_order_relaxed);
+            shownDiagnosticsLatencyState.store(diagnostics.latencyState, std::memory_order_relaxed);
         }
     }
 };
@@ -100,6 +138,38 @@ struct SeanceWidget : ModuleWidget {
         int len = m->shownLength.load();
         menu->addChild(createMenuLabel(len ? string::f("Chain: %d expander%s to the right, applied left to right", len, len == 1 ? "" : "s") : "Chain: none (place Séance expanders directly to the right)"));
         menu->addChild(createMenuLabel(string::f("Frames returned late: %d", m->shownStalls.load())));
+        menu->addChild(new MenuSeparator);
+        menu->addChild(createMenuLabel(string::f(
+            "Diagnostics: %llu frames, A peak %.3f V, OUT peak %.3f V",
+            (unsigned long long)m->shownFrames.load(), m->shownInputPeak.load(),
+            m->shownOutputPeak.load())));
+        menu->addChild(createMenuLabel(string::f(
+            "At/above ±10 V: A %llu, OUT %llu; non-finite: A %llu, OUT %llu",
+            (unsigned long long)m->shownInputClipped.load(),
+            (unsigned long long)m->shownOutputClipped.load(),
+            (unsigned long long)m->shownInputInvalid.load(),
+            (unsigned long long)m->shownOutputInvalid.load())));
+        menu->addChild(createMenuLabel(string::f(
+            "FNV-1a A: %016llx", (unsigned long long)m->shownInputHash.load())));
+        menu->addChild(createMenuLabel(string::f(
+            "FNV-1a OUT: %016llx", (unsigned long long)m->shownOutputHash.load())));
+        int diagnosticState = m->shownDiagnosticsLatencyState.load();
+        if (diagnosticState == 3) {
+            menu->addChild(createMenuLabel(string::f(
+                "Measured impulse latency: %d samples", m->shownMeasuredLatency.load())));
+        } else if (diagnosticState == 4) {
+            menu->addChild(createMenuLabel("Measured impulse latency: timeout or invalid span"));
+        } else if (diagnosticState == 1 || diagnosticState == 2) {
+            menu->addChild(createMenuLabel("Impulse latency: armed (10 s timeout)"));
+        } else {
+            menu->addChild(createMenuLabel("Impulse latency: disarmed"));
+        }
+        menu->addChild(createMenuItem("Reset diagnostics only", "", [m]() {
+            m->diagnosticsResetRequested.store(true);
+        }));
+        menu->addChild(createMenuItem("Arm impulse latency (10 s)", "", [m]() {
+            m->latencyArmRequested.store(true);
+        }));
     }
 };
 
