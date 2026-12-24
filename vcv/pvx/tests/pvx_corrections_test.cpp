@@ -833,7 +833,58 @@ static void t_pitchGain() {
     }
 }
 
+// The vectorisable tanh: accurate, odd, exact near zero and never beyond +-1.
+static void t_fast_tanh() {
+    double worst = 0;
+    bool bounded = true, odd = true;
+    for (int i = 1; i <= 400000; ++i) {
+        const float x = float(i) * 5e-5f;  // up to 20
+        const float y = detail::fastTanh(x);
+        worst = std::max(worst, std::abs(double(y) / std::tanh(double(x)) - 1));
+        bounded &= y <= 1.f;
+        odd &= detail::fastTanh(-x) == -y;
+    }
+    CHECK(worst < 4e-7, "fastTanh relative error %g", worst);
+    CHECK(bounded && odd, "fastTanh must stay within 1 and be odd");
+    CHECK(detail::fastTanh(0.f) == 0.f && detail::fastTanh(1e-30f) == 1e-30f, "fastTanh near zero");
+    std::printf("fastTanh: worst relative error %.2g\n", worst);
+}
+
+// Voices are filtered in groups of four: a voice must not depend on its
+// neighbours, on its lane, or on how many voices are playing.
+static void t_lane_independence() {
+    Parameters p;
+    p.osc1Wave = 1;
+    p.sync = true;
+    p.resonance = 1;
+    p.drive = .6f;
+    p.filterEnv = .5f;
+    for (int os : {1, 2, 4}) {
+        p.oversample = os;
+        VoiceEngine all;
+        std::array<VoiceEngine, 8> alone;
+        std::array<float, 8> o, l, b, so, sl, sb;
+        bool same = true;
+        for (int i = 0; i < 6000; ++i) {
+            std::array<Input, 8> in{};
+            for (int c = 0; c < 8; ++c)
+                in[c] = {c * .4f - 1, (i + 700 * c) % 3000 < 2000 ? 10.f : 0.f, 0};
+            all.process(in, 8, p, FilterCalibration{}, 48000, 0, 0, o, l, b);
+            for (int c = 0; c < 8; ++c) {
+                std::array<Input, 8> one{};
+                one[c] = in[c];
+                alone[c].process(one, c + 1, p, FilterCalibration{}, 48000, 0, 0, so, sl, sb);
+                same &= so[c] == o[c] && sl[c] == l[c] && sb[c] == b[c];
+            }
+        }
+        CHECK(same, "voices depend on their neighbours at os=%d", os);
+    }
+    std::printf("lanes: eight voices match eight engines playing one each\n");
+}
+
 int main() {
+    t_fast_tanh();
+    t_lane_independence();
     t_noise();
     t_pulse();
     t_sync();

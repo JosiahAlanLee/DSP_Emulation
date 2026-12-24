@@ -106,6 +106,20 @@ inline float envPole(float seconds, double sr) {
     tau = std::clamp(tau, 1. / sr, 60.);
     return float(1. - std::exp(-1. / (tau * sr)));
 }
+// Remembers the last result of a pure function, for settings that rarely move.
+template <class Key, class Value> struct Memo {
+    Key key{};
+    Value value{};
+    bool filled = false;
+    template <class F> const Value &get(const Key &k, F &&compute) {
+        if (!filled || !(k == key)) {
+            value = compute();
+            key = k;
+            filled = true;
+        }
+        return value;
+    }
+};
 inline float noiseValue(uint32_t &state) {
     state ^= state << 13;
     state ^= state >> 17;
@@ -114,18 +128,32 @@ inline float noiseValue(uint32_t &state) {
     // Mean is -1/2^24 (~ -6e-8), not -0.5.
     return (state >> 8) * (2.f / 16777216.f) - 1.f;
 }
+// tanh as a rational function, so a loop over voices compiles to SIMD (std::tanh
+// is a scalar library call). Least-squares fit on 0..8: relative error
+// below 4e-7 (about -128 dB) everywhere, odd, and never beyond +-1.
+inline float fastTanh(float x) {
+    x = x < -8.f ? -8.f : x;
+    x = x > 8.f ? 8.f : x;
+    const float u = x * x;
+    const float n = (((1.52930451e-08f * u + 2.19395515e-05f) * u + 0.00357433944f) * u + 0.134468168f) * u + 1.f;
+    const float d = (((8.54793484e-07f * u + 0.000341576117f) * u + 0.0261749029f) * u + 0.467801481f) * u + 1.f;
+    return x * n / d;
+}
 } // namespace detail
+
+struct EnvelopePoles {
+    float attack = 0, decay = 0, release = 0;
+};
 
 struct Envelope {
     float level = 0;
     int stage = 0;  // 0 off, 1 attack, 2 decay, 3 sustain, 4 release
-    void step(bool gate, bool ad, float attack, float decay, float sustain, float release,
-              double sr) {
+    void step(bool gate, bool ad, const EnvelopePoles &pole, float sustain) {
         if (!gate) {
             if (stage != 0 && stage != 4)
                 stage = 4;
             if (stage == 4) {
-                level += detail::envPole(release, sr) * (0 - level);
+                level += pole.release * (0 - level);
                 if (level < 1e-20f)
                     level = 0;
             }
@@ -135,8 +163,7 @@ struct Envelope {
             stage = 1;
         switch (stage) {
         case 1: {
-            float a = detail::envPole(attack, sr);
-            level += a * (1.0001f - level);
+            level += pole.attack * (1.0001f - level);
             if (level >= 0.999f) {
                 level = 1;
                 stage = ad ? 2 : 3;  // AR mode holds at the top until release
@@ -144,8 +171,7 @@ struct Envelope {
             break;
         }
         case 2: {
-            float d = detail::envPole(decay, sr);
-            level += d * (sustain - level);
+            level += pole.decay * (sustain - level);
             if (level <= sustain + 1e-4f) {
                 level = sustain;
                 stage = 3;
@@ -166,11 +192,12 @@ struct Voice {
     bool first = true;
     bool gateWasOn = false;
     std::array<float, 4> hist{};
-    // Anti-alias decimators: every internal sample is pushed into these; at
-    // the base rate each is read back with ratio 1/os. Allocation-free (all
+    // Anti-alias decimator for the output, LP tap and BP tap (lane 3 is unused):
+    // every internal sample is pushed into it; at the base rate all lanes are
+    // read back together with ratio 1/os. Allocation-free (all
     // storage is fixed arrays); the kernels live in the shared SincBank,
     // which the engine constructor prewarms.
-    dspemu::rate::SincHistory decim{}, lpDecim{}, bpDecim{};
+    dspemu::rate::SincHistory4 decim{};
     void reset() {
         phase1 = phase2 = 0;
         blep1.reset();
@@ -182,8 +209,6 @@ struct Voice {
         gateWasOn = false;
         hist = {};
         decim.reset();
-        lpDecim.reset();
-        bpDecim.reset();
     }
 };
 
@@ -216,6 +241,33 @@ class VoiceEngine {
         double fs4 = host * os;
         int count = std::clamp(channels, 0, voices);
         bool ad = p.envMode == 0;
+        const EnvelopePoles poles1 = poles(0, p.env1Attack, p.env1Decay, p.env1Release, host);
+        const EnvelopePoles poles2 = poles(1, p.env2Attack, p.env2Decay, p.env2Release, host);
+
+        // Filter controls shared by every voice.
+        float cutoffCvSafe = std::isfinite(cutoffCv) ? cutoffCv : 0;
+        float resonanceCvSafe = std::isfinite(resonanceCv) ? resonanceCv : 0;
+        const float cutoff = std::clamp(p.cutoff * std::exp2(cutoffCvSafe), 1.f, 24000.f);
+        const float res = std::clamp(std::clamp(p.resonance, 0.f, 1.f) + resonanceCvSafe, 0.f, 1.f);
+        // Damping k = 1/Q. At the very top of the pot k goes slightly
+        // negative (the published "unstable" end of the travel).
+        const float k = damping.get({res, cal.resonanceExponent, cal.selfOscAmount, cal.selfOscSharpness}, [&] {
+            return 2.f * std::pow(std::max(0.f, 1.f - res), cal.resonanceExponent) -
+                   cal.selfOscAmount * std::pow(res, cal.selfOscSharpness);
+        });
+        // Stability bound for this sequential SVF update: the linear map
+        // is stable iff g < sqrt(k^2 + 4) - k, and the saturated
+        // Nyquist limit cycle bifurcates in at exactly the same g, so a
+        // margin below the bound keeps both regimes safe even when
+        // maxCutoffRatio is raised. At the default 0.1 ratio cap,
+        // g <= 0.618 and the bound never binds.
+        const double gBound = (std::sqrt(double(k) * k + 4.) - k) * gStabilityMargin;
+        const float detuneRatio = std::exp2(std::clamp(p.detune, -12.f, 12.f) / 12.f);
+        // Full-scale level of the overdrive, which is bypassed at drive = 0.
+        const float driveGain = 1.f + cal.overdriveGain * p.drive;
+        const float driveLevel = overdriveLevel.get(driveGain, [&] { return std::tanh(driveGain); });
+        const float *decimKernel = os == 1 ? nullptr : dspemu::rate::sincBank().at(decimFraction, 1.0 / os);
+        VoiceBlock block;
         for (int c = 0; c < count; ++c) {
             Voice &v = state[c];
             if (v.first) {
@@ -235,41 +287,23 @@ class VoiceEngine {
             if (gate && !v.gateWasOn) {
                 v.bp += cal.kickAmplitude;
                 v.decim.reset();
-                v.lpDecim.reset();
-                v.bpDecim.reset();
             }
             v.gateWasOn = gate;
-            v.env1.step(gate, !ad, p.env1Attack, p.env1Decay, p.env1Sustain, p.env1Release, host);
-            v.env2.step(gate, !ad, p.env2Attack, p.env2Decay, p.env2Sustain, p.env2Release, host);
+            v.env1.step(gate, !ad, poles1, p.env1Sustain);
+            v.env2.step(gate, !ad, poles2, p.env2Sustain);
 
             // VCO frequencies. Frequencies are clamped to 0.48 * host rate;
             // This is a digital rendering limit, not a property of analog VCOs.
             float f1 = 261.6255653005986f * std::exp2(std::clamp(input.pitch, -12.f, 6.5f));
             f1 = std::min(f1, float(.48 * host));
-            float f2 = f1 * std::exp2(std::clamp(p.detune, -12.f, 12.f) / 12.f);
+            float f2 = f1 * detuneRatio;
             f2 = std::min(f2, float(.48 * host));
             double inc1 = f1 / fs4, inc2 = f2 / fs4;
 
             // Filter coefficient and drive (control rate).
-            float cutoffCvSafe = std::isfinite(cutoffCv) ? cutoffCv : 0;
-            float resonanceCvSafe = std::isfinite(resonanceCv) ? resonanceCv : 0;
-            float cutoff = std::clamp(p.cutoff * std::exp2(cutoffCvSafe), 1.f, 24000.f);
-            float res = std::clamp(std::clamp(p.resonance, 0.f, 1.f) + resonanceCvSafe, 0.f, 1.f);
-            // Damping k = 1/Q. At the very top of the pot k goes slightly
-            // negative (the published "unstable" end of the travel). Computed
-            // before g: the stability bound below needs it.
-            float k = 2.f * std::pow(std::max(0.f, 1.f - res), cal.resonanceExponent) -
-                      cal.selfOscAmount * std::pow(res, cal.selfOscSharpness);
             float fcEff = cutoff * std::exp2(2.f * v.env1.level * p.filterEnv);
             fcEff = std::min(fcEff, float(cal.maxCutoffRatio * fs4));
             double g = 2. * std::sin(dspemu::rate::pi * fcEff / fs4);
-            // Stability bound for this sequential SVF update: the linear map
-            // is stable iff g < sqrt(k^2 + 4) - k, and the saturated
-            // Nyquist limit cycle bifurcates in at exactly the same g, so a
-            // margin below the bound keeps both regimes safe even when
-            // maxCutoffRatio is raised. At the default 0.1 ratio cap,
-            // g <= 0.618 and the bound never binds.
-            double gBound = (std::sqrt(double(k) * k + 4.) - k) * gStabilityMargin;
             g = std::min(g, gBound);
             float inGain = 1.f + cal.cutoffDriveScale * std::clamp(p.cutoffDrive, 0.f, 1.f) *
                                        std::pow(std::clamp(fcEff / 20000.f, 0.f, 1.f),
@@ -330,49 +364,33 @@ class VoiceEngine {
                 float osc2 = p.osc2Wave == 1 ? v.blep2.read(pulseValue(v.phase2, pw2))
                                              : v.blep2.read(float(2.0 * v.phase2 - 1.0));
 
-                float mix = p.osc1Level * osc1 + p.osc2Level * osc2 +
-                            p.noiseLevel * detail::noiseValue(v.noise) +
-                            p.extLevel * (std::isfinite(input.external) ? input.external : 0.f);
+                block.mix[s][c] = p.osc1Level * osc1 + p.osc2Level * osc2 +
+                                  p.noiseLevel * detail::noiseValue(v.noise) +
+                                  p.extLevel * (std::isfinite(input.external) ? input.external : 0.f);
+                // The noise floor that starts self-oscillation (see filterVoices).
+                block.seed[s][c] = res >= cal.selfOscThreshold
+                                       ? cal.selfOscSeed * detail::noiseValue(v.noise)
+                                       : 0.f;
+            }
+            block.g[c] = float(g);
+            block.inGain[c] = inGain;
+            block.lp[c] = v.lp;
+            block.bp[c] = v.bp;
+        }
 
-                // Two-pole state-variable filter with saturating integrators
-                // inside the feedback loop. The noise floor enters through
-                // the resonator input, so it is DC-blocked and cannot drift
-                // the states; above the self-oscillation threshold the
-                // slightly negative damping turns it into the limit cycle.
-                // Van der Pol damping: k grows with the square of the state
-                // swing. In the linear regime (small states) this is exactly
-                // k; when the self-oscillation loop gain exceeds one, the
-                // amplitude settles where the extra damping balances it --
-                // a stable, loud limit cycle at the filter's own frequency.
-                // tanh(z)/z is 1 at z = 0, so the small-signal integrator
-                // gain stays exactly g; the saturation only slews the rails.
-                float kEff = k + cal.dampingCompression * (v.bp * v.bp + v.lp * v.lp);
-                float x = std::tanh(inGain * mix * cal.inputDriveScale);
-                float h = x - kEff * v.bp - v.lp;
-                if (res >= cal.selfOscThreshold)
-                    h += cal.selfOscSeed * detail::noiseValue(v.noise);
-                v.bp = std::clamp(
-                    v.bp + float(g) * std::tanh(h * cal.integ1Saturation) / cal.integ1Saturation,
-                    -cal.stateClip, cal.stateClip);
-                v.lp = std::clamp(
-                    v.lp + float(g) * std::tanh(v.bp * cal.integ2Saturation) / cal.integ2Saturation,
-                    -cal.stateClip, cal.stateClip);
-                v.bp = detail::flushDenormal(v.bp);
-                v.lp = detail::flushDenormal(v.lp);
+        const FilterSettings settings{k, driveGain, driveLevel, os};
+        filterVoices(block, (count + 3) & ~3, settings, p, cal);
 
-                float tap = p.filterTap == 1 ? v.bp : v.lp;
-                // Overdrive: dry/wet mix into a level-compensated tanh, so
-                // drive = 0 is transparent and drive = 1 saturates hard.
-                float wet = std::tanh(tap * (1.f + cal.overdriveGain * p.drive)) /
-                            std::tanh(1.f + cal.overdriveGain * p.drive);
-                float sample = detail::flushDenormal((tap * (1.f - p.drive) + p.drive * wet) * p.level);
-                v.hist[s] = sample;
-                // Every internal sample enters the decimators (main output
-                // and both calibration taps); they are read once per base
-                // sample below, after all `os` pushes of the period.
-                v.decim.push(sample);
-                v.lpDecim.push(v.lp);
-                v.bpDecim.push(v.bp);
+        for (int c = 0; c < count; ++c) {
+            Voice &v = state[c];
+            v.lp = block.lp[c];
+            v.bp = block.bp[c];
+            // Every internal sample enters the decimator (main output and both
+            // calibration taps); it is read once per base sample below, after
+            // all `os` pushes of the period.
+            for (int s = 0; s < os; ++s) {
+                v.hist[s] = block.sample[s][c];
+                v.decim.push({block.sample[s][c], block.lpTap[s][c], block.bpTap[s][c], 0.f});
             }
             float y;
             if (os == 1) {
@@ -382,9 +400,10 @@ class VoiceEngine {
                 lpOut[c] = v.lp;
                 bpOut[c] = v.bp;
             } else {
-                y = v.decim.read(decimFraction, 1.0 / os);
-                lpOut[c] = v.lpDecim.read(decimFraction, 1.0 / os);
-                bpOut[c] = v.bpDecim.read(decimFraction, 1.0 / os);
+                const auto lanes = v.decim.read(decimKernel);
+                y = lanes[0];
+                lpOut[c] = lanes[1];
+                bpOut[c] = lanes[2];
             }
             y = detail::flushDenormal(y);
             // Flush after the VCA too: two normal tiny values can multiply to a subnormal.
@@ -404,10 +423,8 @@ class VoiceEngine {
             float retire = float(1. - std::exp(-1. / (retiredVoiceDecaySeconds * host)));
             for (int c = count; c < voices; ++c) {
                 Voice &v = state[c];
-                v.env1.step(false, !ad, p.env1Attack, p.env1Decay, p.env1Sustain, p.env1Release,
-                            host);
-                v.env2.step(false, !ad, p.env2Attack, p.env2Decay, p.env2Sustain, p.env2Release,
-                            host);
+                v.env1.step(false, !ad, poles1, p.env1Sustain);
+                v.env2.step(false, !ad, poles2, p.env2Sustain);
                 v.lp -= retire * v.lp;
                 v.bp -= retire * v.bp;
                 v.lp = detail::flushDenormal(v.lp);
@@ -429,11 +446,11 @@ class VoiceEngine {
             for (float h : v.hist)
                 if (std::fpclassify(h) == FP_SUBNORMAL)
                     return true;
-            // Everything pushed into the decimators is flushDenormal'd, so
-            // their histories cannot hold denormals; the check is kept for
+            // Everything pushed into the decimator is flushDenormal'd, so
+            // its history cannot hold denormals; the check is kept for
             // completeness in case that invariant ever changes.
-            for (const auto &d : {&v.decim, &v.lpDecim, &v.bpDecim})
-                for (float h : d->history)
+            for (const auto &frame : v.decim.history)
+                for (float h : frame)
                     if (std::fpclassify(h) == FP_SUBNORMAL)
                         return true;
         }
@@ -441,8 +458,76 @@ class VoiceEngine {
     }
 
   private:
+    // Last results for settings that only move when a knob or a CV does.
+    detail::Memo<std::array<float, 4>, float> damping;
+    detail::Memo<float, float> overdriveLevel;
+    detail::Memo<std::array<double, 4>, EnvelopePoles> envelopePoles[2];
+    EnvelopePoles poles(int envelope, float attack, float decay, float release, double host) {
+        return envelopePoles[envelope].get({attack, decay, release, host}, [&] {
+            return EnvelopePoles{detail::envPole(attack, host), detail::envPole(decay, host),
+                                 detail::envPole(release, host)};
+        });
+    }
     // Time constant of the filter-state decay applied to retired voices.
     static constexpr double retiredVoiceDecaySeconds = 0.010;
+    // One base sample of every voice, laid out so the filter runs over voices in SIMD.
+    // Lanes past the last voice hold zeros.
+    struct VoiceBlock {
+        using Lanes = std::array<float, voices>;
+        alignas(16) std::array<Lanes, 4> mix{}, seed{}, sample{}, lpTap{}, bpTap{};
+        alignas(16) Lanes g{}, inGain{}, lp{}, bp{};
+    };
+    struct FilterSettings {
+        float k, driveGain, driveLevel;
+        int os;
+    };
+    // Two-pole state-variable filter with saturating integrators inside the
+    // feedback loop. The noise floor (`seed`) enters through the resonator
+    // input, so it is DC-blocked and cannot drift the states; above the
+    // self-oscillation threshold the slightly negative damping turns it into
+    // the limit cycle. Van der Pol damping: k grows with the square of the
+    // state swing. In the linear regime (small states) this is exactly k; when
+    // the self-oscillation loop gain exceeds one, the amplitude settles where
+    // the extra damping balances it -- a stable, loud limit cycle at the
+    // filter's own frequency. tanh(z)/z is 1 at z = 0, so the small-signal
+    // integrator gain stays exactly g; the saturation only slews the rails.
+    static void filterVoices(VoiceBlock &b, int lanes, const FilterSettings &f, const Parameters &p,
+                             const FilterCalibration &cal) {
+        const float sat1 = cal.integ1Saturation, sat2 = cal.integ2Saturation, clip = cal.stateClip;
+        const float inputScale = cal.inputDriveScale, compression = cal.dampingCompression;
+        const float k = f.k, drive = p.drive, clean = 1.f - p.drive, level = p.level;
+        const bool bandpass = p.filterTap == 1;
+        auto limit = [clip](float x) {
+            x = x < -clip ? -clip : x;
+            return x > clip ? clip : x;
+        };
+        for (int s = 0; s < f.os; ++s) {
+            for (int c = 0; c < lanes; ++c) {
+                const float bp0 = b.bp[c], lp0 = b.lp[c], g = b.g[c];
+                const float kEff = k + compression * (bp0 * bp0 + lp0 * lp0);
+                const float x = detail::fastTanh(b.inGain[c] * b.mix[s][c] * inputScale);
+                const float h = x - kEff * bp0 - lp0 + b.seed[s][c];
+                const float bp = limit(bp0 + g * detail::fastTanh(h * sat1) / sat1);
+                const float lp = limit(lp0 + g * detail::fastTanh(bp * sat2) / sat2);
+                // Flushed only now: flushing bp before lp reads it would strand a
+                // decaying lp just above the threshold, short of silence.
+                b.bp[c] = b.bpTap[s][c] = detail::flushDenormal(bp);
+                b.lp[c] = b.lpTap[s][c] = detail::flushDenormal(lp);
+            }
+            // Overdrive: dry/wet mix into a level-compensated tanh, so drive = 0
+            // is transparent and drive = 1 saturates hard.
+            const auto &tap = bandpass ? b.bpTap[s] : b.lpTap[s];
+            if (drive != 0)
+                for (int c = 0; c < lanes; ++c)
+                    b.sample[s][c] = tap[c] * clean +
+                                     drive * (detail::fastTanh(tap[c] * f.driveGain) / f.driveLevel);
+            else
+                b.sample[s] = tap;
+            for (int c = 0; c < lanes; ++c)
+                b.sample[s][c] = detail::flushDenormal(b.sample[s][c] * level);
+        }
+    }
+
     // Fractional read position of the base-rate decimator read, in internal
     // samples behind the newest pushed sample: the kernel peak sits at
     // taps/2 - 1 = 31 samples, so 1023/1024 reads the signal ~30 internal

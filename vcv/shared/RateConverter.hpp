@@ -71,6 +71,32 @@ struct SincHistory {
     }
 };
 
+// Several signals sharing one clock and one read position, such as a voice's output
+// and its filter taps. Interleaving them lets one kernel pass filter every lane at
+// once; each lane is summed in SincHistory's order, so the results are identical.
+struct SincHistory4 {
+    static constexpr int lanes = 4, capacity = SincHistory::capacity;
+    alignas(16) std::array<std::array<float, lanes>, 2 * capacity> history{};
+    unsigned head = 0;
+    void reset() {
+        history = {};
+        head = 0;
+    }
+    void push(const std::array<float, lanes> &x) {
+        head = (head + 1) % capacity;
+        history[head] = history[head + capacity] = x;
+    }
+    // `kernel` comes from SincBank::at(); the read is within the newest sample (0 <= fraction < 1).
+    std::array<float, lanes> read(const float *kernel) const {
+        const std::array<float, lanes> *signal = &history[head + capacity];
+        std::array<float, lanes> out{};
+        for (int k = 0; k < SincBank::taps; ++k)
+            for (int i = 0; i < lanes; ++i)
+                out[i] += signal[-k][i] * kernel[k];
+        return out;
+    }
+};
+
 // Every level is continuously maintained, so RATE modulation never allocates
 // or starts a decimator from an empty state. The chosen path has a rate-
 // dependent delay; changing paths can move that delay (documented in the UI).
@@ -182,6 +208,9 @@ inline void fft(std::vector<std::complex<double>> &a, bool inverse) {
 struct BlepTable {
     static constexpr int samples = 64, oversample = 128, length = samples * oversample;
     std::array<float, length + 1> step{};
+    // The same values with one row per fractional position, so the correction for a
+    // whole edge reads two contiguous runs instead of striding through `step`.
+    std::array<std::array<float, samples>, oversample + 1> rows{};
     BlepTable() {
         constexpr int n = 32768;
         std::vector<std::complex<double>> a(n);
@@ -211,6 +240,9 @@ struct BlepTable {
         for (auto &x : step)
             x /= float(sum);
         step.back() = 1;
+        for (int j = 0; j <= oversample; ++j)
+            for (int k = 0; k < samples; ++k)
+                rows[j][k] = step[k * oversample + j];
     }
     float at(double age) const {
         if (age <= 0)
@@ -236,14 +268,26 @@ struct BlepHold {
     }
     void transition(float delta, double fraction) {
         fraction = std::clamp(fraction, 0., 1.);
-        const auto &table = blepTable();
-        for (int k = 0; k < BlepTable::samples; ++k)
-            correction[(head + k) % correction.size()] += delta * (table.at(k + 1 - fraction) - 1.f);
+        // Sample k reads the step at age k + 1 - fraction: the same place within
+        // each sample's row, interpolated by the same amount.
+        const double p = (1 - fraction) * BlepTable::oversample;
+        const int j = std::min(int(p), BlepTable::oversample - 1);
+        const float blend = float(p - j);
+        const float *a = blepTable().rows[j].data(), *b = blepTable().rows[j + 1].data();
+        const int wrap = std::min(BlepTable::samples, int(correction.size() - head));
+        auto add = [&](float *out, int from, int to) {
+            for (int k = from; k < to; ++k)
+                out[k] += delta * (a[k] + blend * (b[k] - a[k]) - 1.f);
+        };
+        add(correction.data() + head, 0, wrap);
+        if (wrap < BlepTable::samples)
+            add(correction.data() - wrap, wrap, BlepTable::samples);
     }
     float read(float held) {
         float out = held + correction[head];
         correction[head] = 0;
-        head = (head + 1) % correction.size();
+        if (++head == correction.size())
+            head = 0;
         return out;
     }
 };
