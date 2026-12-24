@@ -28,7 +28,17 @@ The metric includes nonharmonic numerical artifacts and foldback; it cannot iden
 
 ## CPU and latency
 
-Ryzen 5 5600X, g++ `-O3` without fast-math; two seconds per configuration after warm-up, consumed output checksum, process CPU time and wall time recorded separately. Busy patch: two pulse oscillators, sync, noise, resonant filter and overdrive. At 48 kHz/4×: **734.9 ns per sample / 3.53% of one core for one voice**; **738.4 ns per voice-sample / 28.35% for eight voices**. Eight voices: 25.80% at 44.1 kHz/4× and 55.16% at 96 kHz/4×. These exclude Rack/UI/JACK overhead and are measurements of this patch, not deadlines or minimum hardware guarantees. An optional <10%-core target was not met; no unvalidated approximation was substituted to claim it.
+Ryzen 5 5600X, measured by `make -C tests bench`: two seconds per configuration after warm-up, output consumed by a checksum. Busy patch: two pulse oscillators, sync, noise, resonant filter and overdrive, at 48 kHz/4×.
+
+| Build | Voices | First engine | Now |
+| --- | --- | --- | --- |
+| Rack flags (`-O3 -march=nehalem -funsafe-math-optimizations`) | 1 | 3.1% of a core | 1.7% |
+| Rack flags | 8 | 25.0% | 6.1% |
+| Plain `-O3` | 8 | 27.8% | 8.9% |
+
+These exclude Rack/UI/JACK overhead and are measurements of this patch, not deadlines or minimum hardware guarantees. The under-10%-core target for eight voices is now met.
+
+The oscillators still run one voice at a time; the filter and overdrive run over four voices at once. That needs a `tanh` the compiler can vectorise, so `std::tanh` is replaced there by a rational function with a relative error below 4e-7. Everything else is arithmetically unchanged. Over 158 random patches with modulation, retriggering and changing polyphony, the output differs from the first engine by −130 dB relative to the signal in the median and −118 dB at worst. For scale, compiling the first engine with Rack's flags instead of plain `-O3` moves its output by −99 dB in the median and −54 dB at worst.
 
 FIR delay is approximately 30 internal samples (0.156 ms at 48 kHz/4×), distinct from oscillator BLEP, envelope/filter phase and host audio buffering. Sinc tables are prewarmed in the engine constructor. The supplied capture rig uses a conservative 2,048-frame JACK buffer; that host latency is not the portable engine's FIR delay.
 
