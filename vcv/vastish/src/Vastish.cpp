@@ -31,6 +31,9 @@ struct Vastish : Module {
     enum { LEFT_OUT, RIGHT_OUT, AMP_OUT, ENV2_OUT, ENV3_OUT, LFO1_OUT, LFO2_OUT, FUN1_OUT, FUN2_OUT, FUN3_OUT, FUN4_OUT, BUS_OUT, OUTPUTS };
     enum { GATE_LIGHT, FAULT_LIGHT, LIGHTS };
     vastish::Engine engine;
+    // Audio thread: the parameters as read, and p, the same checked and clamped to their ranges.
+    // p is made again only when one moves. It starts as what NaN parameters give, as checkedKnobs says.
+    Parameters knobs{}, checkedKnobs{}, p=programs()[0];
     dsp::SchmittTrigger triggers[8];
     std::array<VoiceInput,8> in{};
     dspemu::bus::Reader busA,busB; dspemu::bus::Writer busWriter;
@@ -138,6 +141,7 @@ struct Vastish : Module {
     Vastish() {
         config(PARAM_COUNT,INPUTS,OUTPUTS,LIGHTS);
         const auto& meta=metadata();
+        checkedKnobs.fill(NAN);
         for(int i=0;i<PARAM_COUNT;++i) {
             if(meta[i].options.empty()) configParam(i,meta[i].lo,meta[i].hi,programs()[1][i],meta[i].name);
             else configSwitch(i,meta[i].lo,meta[i].hi,programs()[1][i],meta[i].name,meta[i].options);
@@ -172,9 +176,12 @@ struct Vastish : Module {
             for(int f=0;f<FUN_COUNT;++f) params[FUN1_BIT+f].setValue(0);
             displayedProgram=pg;
         }
-        Parameters p;
-        for(int i=0;i<PARAM_COUNT;++i) {
-            float x=params[i].getValue(); p[i]=std::isfinite(x)?vastish::clamp(x,metadata()[i].lo,metadata()[i].hi):programs()[0][i];
+        for(int i=0;i<PARAM_COUNT;++i) knobs[i]=params[i].getValue();
+        if(std::memcmp(&knobs,&checkedKnobs,sizeof knobs)) {
+            checkedKnobs=knobs;
+            for(int i=0;i<PARAM_COUNT;++i) {
+                float x=knobs[i]; p[i]=std::isfinite(x)?vastish::clamp(x,metadata()[i].lo,metadata()[i].hi):programs()[0][i];
+            }
         }
         // Chain mode: with a Vastish directly to the left, its voices' signals, notes and gates
         // arrive one sample later (Rack's expander message) and replace this one's oscillator

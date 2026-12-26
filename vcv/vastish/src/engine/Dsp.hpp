@@ -10,6 +10,13 @@ namespace vastish {
 inline float clamp(float x, float lo, float hi) { return std::max(lo, std::min(hi,x)); }
 inline float mtof(float note) { return float(8.17579891564 * std::exp(0.0577622650 * note)); }
 inline float dbgain(float db) { return db <= -100 ? 0.f : float(std::exp(2.302585092994046 * .05 * std::min(db,385.f))); }
+// A pure function of one float that remembers its last result: settings hold still for most samples.
+template<float (*F)(float)> struct Remembered {
+    float x=0, y=F(0);
+    float operator()(float next) { if(next!=x) { x=next; y=F(next); } return y; } // a NaN never matches
+};
+using NoteHz=Remembered<mtof>;
+using DbGain=Remembered<dbgain>;
 inline const std::array<float,2049>& cosineTable() {
     static const std::array<float,2049> t = [] {
         std::array<float,2049> a{};
@@ -55,13 +62,17 @@ struct Highpass {
 };
 struct Vcf {
     float re=0, im=0;
+    float setHz=-1, setQ=0, setRate=0, gain=0, cr=0, ci=0; // coefficients, for the settings they were made from
     std::array<float,2> tick(float x, float hz, float q, float sr) {
-        float cf=std::max(0.f,hz*(6.28318f/sr));
-        float idx=cf*(2048/6.28318f);
-        float r=q>0 ? std::max(0.f,1-cf/q) : 0;
-        float cr=r*tableAt(idx), ci=r*tableAt(idx-512);
+        if(hz!=setHz || q!=setQ || sr!=setRate) {
+            setHz=hz; setQ=q; setRate=sr;
+            float cf=std::max(0.f,hz*(6.28318f/sr));
+            float idx=cf*(2048/6.28318f);
+            float r=q>0 ? std::max(0.f,1-cf/q) : 0;
+            cr=r*tableAt(idx); ci=r*tableAt(idx-512); gain=(2-2/(q+2))*(1-r);
+        }
         float old=re;
-        re=(2-2/(q+2))*(1-r)*x+cr*old-ci*im;
+        re=gain*x+cr*old-ci*im;
         im=ci*old+cr*im; return {{re,im}};
     }
 };
@@ -70,23 +81,29 @@ struct Ladder {
     static double saturate(double v) {
         float c=clamp(float(v/3),-1,1); return 3*(c-(1./3.)*c*c*c);
     }
-    static std::array<double,4> derivatives(const std::array<double,4>& s, float x, float hz, float res) {
-        double k=double(float(2*3.14159))*hz;
-        double a=saturate(s[0]),b=saturate(s[1]),c=saturate(s[2]);
-        return {{k*(saturate(x-res*s[3])-a), k*(a-b), k*(b-c), k*(c-saturate(s[3]))}};
+    // The four stages run side by side in GCC/Clang vectors, in saturate()'s arithmetic.
+    typedef double Four __attribute__((vector_size(32)));
+    typedef float FourF __attribute__((vector_size(16)));
+    static void derivatives(Four& out, const Four& s, double k, float x, float res) {
+        FourF c=__builtin_convertvector(s/3.,FourF);
+        const FourF lo={-1,-1,-1,-1}, hi={1,1,1,1};
+        c=c<hi ? c : hi; c=lo<c ? c : lo;
+        Four w=__builtin_convertvector(c,Four);
+        w=3.*(w-(1./3.)*w*w*w);
+        const Four in={saturate(x-res*s[3]),w[0],w[1],w[2]};
+        out=k*(in-w);
     }
     float tick(float x,float hz,float res,float sr) {
-        double h=1./(2*sr);
+        const double h=1./(2*sr), k=double(float(2*3.14159))*hz;
+        Four s={state[0],state[1],state[2],state[3]}, a,b,c,d,at;
         for(int over=0;over<2;++over) {
-            auto a=derivatives(state,x,hz,res); std::array<double,4> tmp;
-            for(int i=0;i<4;++i) tmp[i]=state[i]+.5*h*a[i];
-            auto b=derivatives(tmp,x,hz,res);
-            for(int i=0;i<4;++i) tmp[i]=state[i]+.5*h*b[i];
-            auto c=derivatives(tmp,x,hz,res);
-            for(int i=0;i<4;++i) tmp[i]=state[i]+h*c[i];
-            auto d=derivatives(tmp,x,hz,res);
-            for(int i=0;i<4;++i) state[i]+=h/6*(a[i]+2*b[i]+2*c[i]+d[i]);
+            derivatives(a,s,k,x,res); at=s+.5*h*a;
+            derivatives(b,at,k,x,res); at=s+.5*h*b;
+            derivatives(c,at,k,x,res); at=s+h*c;
+            derivatives(d,at,k,x,res);
+            s+=h/6*(a+2.*b+2.*c+d);
         }
+        for(int i=0;i<4;++i) state[i]=s[i];
         return float(state[3]);
     }
 };
@@ -143,23 +160,24 @@ struct FunctionBlock {
     // Each Pd switch~ branch freezes independently when not selected.
     Lowpass lop, hipLop; Vcf lp2,bp,notch; Ladder ladder;
     Phasor sine,ring,decimate; float held=0,prev=0; Comb comb;
+    NoteHz hz; DbGain gain;
     void prepare(float sr) { comb.prepare(sr); }
     float tick(int type,float x,float a,float b,float sr) {
         switch(type) {
-            case 1:return lop.tick(x,clamp(mtof(clamp(a,-20,135)),5,20000),sr);
-            case 2:return x-hipLop.tick(x,clamp(mtof(clamp(a,-20,135)),5,20000),sr);
-            case 3:return lp2.tick(x,clamp(mtof(clamp(a,-20,135)),5,16000),clamp(b,.5,40),sr)[1];
-            case 4:return bp.tick(x,clamp(mtof(clamp(a,-20,135)),5,16000),clamp(b,.5,40),sr)[0];
-            case 5:return x-notch.tick(x,clamp(mtof(clamp(a,-20,135)),5,16000),clamp(b,.5,40),sr)[0];
-            case 6:return ladder.tick(x,clamp(mtof(clamp(a,-20,135)),5,12000),clamp(b,0,1)*3.9f,sr);
+            case 1:return lop.tick(x,clamp(hz(clamp(a,-20,135)),5,20000),sr);
+            case 2:return x-hipLop.tick(x,clamp(hz(clamp(a,-20,135)),5,20000),sr);
+            case 3:return lp2.tick(x,clamp(hz(clamp(a,-20,135)),5,16000),clamp(b,.5,40),sr)[1];
+            case 4:return bp.tick(x,clamp(hz(clamp(a,-20,135)),5,16000),clamp(b,.5,40),sr)[0];
+            case 5:return x-notch.tick(x,clamp(hz(clamp(a,-20,135)),5,16000),clamp(b,.5,40),sr)[0];
+            case 6:return ladder.tick(x,clamp(hz(clamp(a,-20,135)),5,12000),clamp(b,0,1)*3.9f,sr);
             case 7:return cosine(x*clamp(a,.05,16)*.25f-.25f);
-            case 8:return std::tanh(x*dbgain(a))*.8f;
-            case 9:return cosine(sine.tick(mtof(clamp(a,-20,135)),sr));
-            case 10:return x*cosine(ring.tick(mtof(clamp(a,-20,135)),sr));
-            case 11:return x*dbgain(a);
+            case 8:return std::tanh(x*gain(a))*.8f;
+            case 9:return cosine(sine.tick(hz(clamp(a,-20,135)),sr));
+            case 10:return x*cosine(ring.tick(hz(clamp(a,-20,135)),sr));
+            case 11:return x*gain(a);
             case 12: { float q=std::pow(2.f,clamp(a,1,16)-1); return std::floor(x*q+.5f)/q; }
-            case 13: { float p=decimate.tick(clamp(mtof(clamp(a,-20,135)),5,44100),sr); if(p<prev) held=x; prev=p; return held; }
-            case 14:return comb.tick(x,mtof(clamp(a,-20,100)),b,sr);
+            case 13: { float p=decimate.tick(clamp(hz(clamp(a,-20,135)),5,44100),sr); if(p<prev) held=x; prev=p; return held; }
+            case 14:return comb.tick(x,hz(clamp(a,-20,100)),b,sr);
             default:return x;
         }
     }
