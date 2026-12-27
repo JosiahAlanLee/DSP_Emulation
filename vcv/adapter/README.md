@@ -9,7 +9,7 @@ C2). It holds what doesn't depend on which instrument it is:
 | `src/Scheduling.hpp` | Hits, events and the blocks the audio thread hands the worker, the lock-free SPSC queue, Gorgon sound-link reception (`LinkState`), and per-hit control capture (`capture`, `resolve`) |
 | `src/Renderer.hpp` | The worker-side renderer: events onto the emulator's 44.1 kHz native blocks, never early, then converted to Rack's rate; audio inputs converted the other way |
 | `src/Worker.hpp` | The worker thread: loading the OS through a factory, generations, the bounded queues both ways, counters |
-| `src/RackLink.hpp` | The Rack parts: the sound-link packet from a Gorgon on the left, and polyphonic per-track CV |
+| `src/RackLink.hpp` | The Rack parts: the sound-link packet from a Gorgon or Leviathan on the left, and polyphonic per-track CV |
 | `src/ResamplerCompat.hpp`, `src/ResamplerBridge.cpp` | Compile the core's resampler unmodified |
 
 An instrument supplies a `Layout` (its track, output-channel and audio-input counts),

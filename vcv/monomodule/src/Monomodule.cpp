@@ -45,7 +45,7 @@ struct Monomodule : Module {
         // SYN page is playable here, so a track alone is quiet at 100%. GAIN reaches 800% (+18 dB); a new module
         // starts at 400% (+12 dB). Saved patches keep their value, so they play as before.
         configParam(GAIN,0,maxGain,defaultGain,"Output gain (100% = the engine's level, full scale at 5 V)","%",0,100);
-        configInput(TRIG,"Gates · 6 polyphonic tracks; each gate is a note, held until it falls · cable overrides Gorgon link");
+        configInput(TRIG,"Gates · 6 polyphonic tracks; each gate is a note, held until it falls · cable overrides the sound link");
         configInput(VOCT,"V/OCT · the note at each TRIG gate, C4 = 0 V · mono reaches every track");
         configInput(MACHINE_CV,"Machine · 0–10 V spans the 22 machines · overrides the selector when the hit has no machine");
         configInput(RESET,"Panic · rising edge ends every note before simultaneous hits · machines and FX tracks stay");
