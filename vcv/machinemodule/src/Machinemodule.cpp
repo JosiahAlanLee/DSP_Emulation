@@ -41,7 +41,7 @@ struct Machinemodule : Module {
         configParam(MACHINE,0,191,16,"Machine ID (unavailable IDs are silent)");getParamQuantity(MACHINE)->snapEnabled=true;
         configParam(TEMPO,30,300,120,"Engine tempo for synced retrigs/LFOs"," BPM");
         configParam(GAIN,0,2,1,"Output gain","%",0,100);
-        configInput(TRIG,"Triggers · 16 polyphonic tracks, or a byte bus (menu) · cable overrides Gorgon link");
+        configInput(TRIG,"Triggers · 16 polyphonic tracks, or a byte bus (menu) · cable overrides the sound link");
         configInput(VELOCITY,"Velocity · 0–10 V · unpatched = 127");
         configInput(MACHINE_CV,"Absolute machine · 0–10 V = IDs 0–191 · overrides local selector");
         configInput(RESET,"Panic · rising edge silences voices before simultaneous hits");

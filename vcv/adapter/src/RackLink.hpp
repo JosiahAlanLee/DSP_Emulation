@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// The Rack side shared by the emulated instruments: the sound-link packet from a Gorgon on the left,
+// The Rack side shared by the emulated instruments: the sound-link packet from a Gorgon or Leviathan on the left,
 // and a track's CV from a mono or polyphonic cable. Include after rack.hpp.
 #pragma once
 #include "Scheduling.hpp"
 
 namespace emu_rack {
-// The live sound-link packet in `consumer` (the receiver's buffer), or null. Only a GorgonBridge 2.x
-// Gorgon writes it: an older Gorgon has no protocol, and a future major would need negotiation.
+// The live sound-link packet in `consumer` (the receiver's buffer), or null. Only GorgonBridge 2.x's
+// Gorgon and LeviathanRack 2.x's Leviathan write it: an older Gorgon has no protocol, and a future major
+// would need negotiation.
 inline const gorgon_sound::Packet* soundPacket(const rack::engine::Module* provider, const void* consumer, int64_t now) {
-    if(!provider||!provider->model||!provider->model->plugin||provider->model->plugin->slug!="GorgonBridge"||provider->model->slug!="Gorgon")return nullptr;
+    if(!provider||!provider->model||!provider->model->plugin)return nullptr;
+    const auto& plugin=provider->model->plugin->slug;const auto& model=provider->model->slug;
+    if(!(plugin=="GorgonBridge"&&model=="Gorgon")&&!(plugin=="LeviathanRack"&&model=="Leviathan"))return nullptr;
     const auto& version=provider->model->plugin->version;
     if(version.rfind("2.",0)!=0)return nullptr;
     const auto* packet=static_cast<const gorgon_sound::Packet*>(consumer);

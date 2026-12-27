@@ -20,10 +20,13 @@ never a copy. Not affiliated with Elektron, Akai or VCV.
    each hit is a note, at the pitch of its cell (after the score's key), held while
    Gorgon's gate is high. A machine lock picks the track's machine for that note, and
    P1–P8 locks set its SYN page.
-3. **From TRIG:** a polyphonic gate cable, channel *n* = track *n*. A gate is a note,
+3. **From Leviathan:** place it immediately to the right of the
+   [Leviathan](https://github.com/JosiahAlanLee/Leviathan) Rack module, with TRIG unpatched. Six of its
+   lanes play tracks 1–6; machines per track are set in Leviathan's menu.
+4. **From TRIG:** a polyphonic gate cable, channel *n* = track *n*. A gate is a note,
    at V/OCT's pitch (C4 = 0 V; a mono cable reaches every track), ending when the gate
    falls, when its channel goes away or when the cable is unplugged. A TRIG cable
-   overrides the Gorgon link.
+   overrides the sound link.
 
 Stopping or seeking Gorgon, a RESET edge, a sample-rate change or a dropped block ends
 every note, as stopping the hardware does, and changes nothing else: each track keeps
@@ -145,6 +148,10 @@ prints a note and exits 77 (skipped). It passed on 2026-10-27 with OS 1.32B, at
 
 `make dist` writes the `.vcvplugin` and its corresponding-source archive. The shared
 emulated-instrument adapter is `../adapter` (its README draws the AGPL/BSD boundary).
+
+## Changes in 2.1.1
+
+The sound link also accepts Leviathan's Rack module (`LeviathanRack` 2.x), as well as Gorgon's.
 
 ## Changes in 2.1.0
 

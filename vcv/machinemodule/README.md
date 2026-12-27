@@ -24,13 +24,16 @@ sample data is distributed.
    tracks 1–4 for an older one. An older Gorgon can't link to this version. In the matching HydraPy Audio page, open **External Rack instrument**
    and set track defaults or selected-hit locks. Machine IDs and P1–P8 labels
    are available in Machinemodule's context menu after loading the OS.
-4. For CV alone: patch a trigger cable, up to 16 channels. Track 1 is channel 1.
+4. For [Leviathan](https://github.com/JosiahAlanLee/Leviathan): place Machinemodule immediately to the
+   right of its Rack module, with **TRIG** unpatched. Six of its lanes play tracks 1–6; machines per
+   track are set in Leviathan's menu.
+5. For CV alone: patch a trigger cable, up to 16 channels. Track 1 is channel 1.
    A mono parameter CV broadcasts; shorter poly cables supply zero offsets to
-   absent channels. A TRIG cable takes priority over all Gorgon link events.
+   absent channels. A TRIG cable takes priority over all sound-link events.
    For a [byte bus](../../docs/BYTE_BUS_SPEC.md), such as Counter → Lookup Rhythm,
    choose **TRIG reads → Bus** in the menu: on each bus CLK, bits 0–7 that are
    high hit tracks 1–8, held bits included ([bus TRIG mode](docs/BUS_TRIG.md)).
-5. Patch **LEFT/RIGHT** to your mixer or audio interface. **TRACKS** carries
+6. Patch **LEFT/RIGHT** to your mixer or audio interface. **TRACKS** carries
    16 individual audio channels after track effects, before pan/level mixing.
 
 A hit resolves the selected machine's native SYN1–8 defaults, then Gorgon
@@ -199,6 +202,10 @@ Git metadata, configure CMake directly: its dependency revision manifest records
 the pin. Not affiliated with Elektron, Akai or VCV.
 
 ## Changelog
+
+### 2.2.4
+
+- Accept the sound link from Leviathan's Rack module (`LeviathanRack` 2.x) as well as Gorgon's.
 
 ### 2.2.3
 
