@@ -125,9 +125,21 @@ Measured levels and frame counts are in `program-comparison.json`.
 - Outlined panel rasterized and visually inspected. This is a layout illustration;
   selector mouse interaction and a live Rack window have not been tested.
 
-The standalone engine measured approximately 0.05–0.17 CPU seconds per second of
-8-voice audio at 48 kHz on this host; the ladder program is the heaviest. These
-numbers exclude Rack/device overhead and are not a latency guarantee. Logs are
+CPU for the whole Rack module at 48 kHz, as a share of one Ryzen 5 5600X core (GCC
+11.4, Rack flags, lowest of five two-second runs, gates held). The first figure is
+the engine as of 2.8.2; the second reuses settings until they change and computes the
+ladder's four stages side by side.
+
+| Voices | INIT | Ladder Bass | Ring Bell | Fold Pad | Crush Lead | Comb Pluck |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1, or nothing patched | 3.3% → 0.9% | 4.3% → 1.5% | 3.4% → 0.9% | 3.4% → 0.9% | 3.5% → 0.9% | 3.3% → 0.8% |
+| 8 | 7.2% → 2.6% | 15.4% → 7.6% | 8.0% → 2.8% | 8.1% → 3.0% | 8.5% → 3.4% | 8.2% → 2.8% |
+
+The sound is unchanged: over 600 random patches at 44.1, 48 and 96 kHz (knob moves,
+bad values, changing polyphony, mono and stereo samples, AUDIO IN and buses), every
+sample of all twelve outputs is bit-identical to that engine's, 1.8 billion values on x86-64.
+Sixty chained pairs match the same way.
+These numbers exclude Rack/device overhead and are not a latency guarantee. Logs are
 in `engine-results.txt`, `adapter-results.txt`, and `rack-api-results.txt`.
 
 ## Remaining live checks
